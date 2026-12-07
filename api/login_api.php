@@ -101,10 +101,8 @@ function login($user, $password)
     $bloqueado = 0;
     $parametros = [$user, $activo, $bloqueado];
     $result = $master->getByProcedure("sp_usuarios_login_b", $parametros);
-        $master->setLog(json_encode($result), 'Login fallido');
     if (count($result) > 0) {
         if (password_verify($password, $result[0]['CONTRASENIA'])) {
-            $master->setLog(json_encode($result), 'Login exitoso');
             $conn = $master->connectDb();
             $_SESSION['id'] = $result[0]['ID_USUARIO'];
             $_SESSION['id_cliente'] = $result[0]['CLIENTE_ID'];
