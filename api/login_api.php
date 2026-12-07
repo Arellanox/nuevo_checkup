@@ -104,6 +104,7 @@ function login($user, $password)
 
     if (count($result) > 0) {
         if (password_verify($password, $result[0]['CONTRASENIA'])) {
+            $master->setLog(json_encode($result), 'Login exitoso');
             $conn = $master->connectDb();
             $_SESSION['id'] = $result[0]['ID_USUARIO'];
             $_SESSION['id_cliente'] = $result[0]['CLIENTE_ID'];
