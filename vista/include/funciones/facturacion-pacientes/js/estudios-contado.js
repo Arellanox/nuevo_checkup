@@ -47,33 +47,8 @@ $(document).on('click', '#terminar-proceso-cargo', function (event) {
         }
     }
 
-    //Pregunta al usuario el tipo de factura
-    alertMensajeConfirm({
-        title: '¿El paciente requiere factura?', text: 'Selecciona la opcion que el paciente necesita.', icon: 'warning',
-        // Facturar
-        confirmButtonText: '<i class="bi bi-receipt"></i> Facturar',
-        confirmButtonColor: 'rgb(30, 132, 73)',
-
-        // No Facturar
-        denyButtonText: '<i class="bi bi-file-earmark-excel"></i> No Facturar',
-        denyButtonColor: 'rgb(192, 56, 43)',
-        showDenyButton: true,
-
-        // Facturar Después
-        cancelButtonText: '<i class="bi bi-clock"></i> Facturar Después',
-        cancelButtonColor: 'rgb(171, 104, 255)',
-    }, function () {
-        //Si fue si, abrir el modal de factura
-        $('#modalEstudiosContado').modal('hide')
-        configurarFactura(dataPaciente)
-
-    }, 1, function () {
-        $('#modalEstudiosContado').modal('hide')//Si fue no, terminar el proceso con el tipo de pago contado...
-        metodo()
-    }, function () {
-        $('#modalEstudiosContado').modal('hide')
-        metodo(2); // Terminar proceso pero dejar la opcion de poder facturar
-    })
+    $('#modalEstudiosContado').modal('hide')
+    configurarFactura(dataPaciente)
 
 })
 
@@ -81,40 +56,17 @@ $(document).on('click', '#terminar-proceso-cargo', function (event) {
 $(document).on('submit', '#formularioPacienteFactura', function (event) {
     event.preventDefault()
 
+    if (!validarDatosReceptorFactura()) {
+        return false;
+    }
+
     alertMensajeConfirm({
         title: '¿Esta seguro que todos los datos están correctos',
         text: '¡No puedes cambiar estos datos después!',
         icon: 'warning',
         confirmButtonText: 'Si, estoy seguro'
     }, function () {
-        //envio de datos (factura y tipo de pago_datos)
-        let dataJson = {
-            api: 1, turno_id: dataPaciente['ID_TURNO'],
-            requiere_factura: 1, metodo_pago: 1,
-            formas_pagos_ticket: JSON.stringify(array_pagos),
-            conceptos: obtenerDatosServicios()
-        }
-
-        if (!onlyFactura) {
-            dataJson.descuento_porcentaje = dataPrecios['descuento_porcentaje']
-            dataJson.descuento = dataPrecios['descuento']
-            dataJson.total_cargos = dataPrecios['total_cargos']
-            dataJson.subtotal = dataPrecios['subtotal']
-            dataJson.iva = dataPrecios['iva']
-            dataJson.total = dataPrecios['total']
-            dataJson.pago = $('#contado-tipo-pago').val()
-            dataJson.referencia = $('#referencia-contado').val()
-
-
-
-        }
-
-        ajaxAwaitFormData(dataJson, 'tickets_api', 'formularioPacienteFactura', { callbackAfter: true }, false, function (data) {
-            finalizarProcesoRecepcion(dataPaciente)
-            // FinalizarPago()
-            document.getElementById('formularioPacienteFactura').reset();
-            alertTicket(data, 'Factura y ticket guardado')
-        })
+        guardarTicketFactura();
     }, 1)
 
     event.preventDefault()
@@ -383,38 +335,182 @@ function configurarFactura(data) {
     tipo_factura = true
 
     dataPaciente = data;
+    document.getElementById('formularioPacienteFactura').reset();
 
     $('#nombre-paciente-factura').html(`${data['NOMBRE_COMPLETO']}`)
 
     //Mensaje de espera al usuario
     alertToast('Espere un momento', 'info', 4000)
 
-    rellenarSelect('#regimen_fiscal-factura', 'sat_regimen_api', 1, 'ID_REGIMEN', 'REGIMEN_FISCAL')
-    rellenarSelect('#uso-factura', 'cfdi_api', 1, 'ID_CFDI', 'CLAVE.DESCRIPCION')
-
-    $('#rfc-factura').val(data['RFC'])
-
-    $('#modalFacturaPaciente').modal('show')
+    Promise.all([
+        rellenarSelect('#regimen_fiscal-factura', 'sat_regimen_api', 1, 'ID_REGIMEN', 'REGIMEN_FISCAL'),
+        rellenarSelect('#uso-factura', 'cfdi_api', 1, 'ID_CFDI', 'CLAVE.DESCRIPCION')
+    ]).then(function () {
+        cargarPerfilFiscalPaciente(data);
+    });
 
 }
 
-//No requiere factura o el mensaje de factura le dio que no
-function metodo(factura = 0) {
-    //Termina el proceso del paciente con las llamadas que hizo el usuario
-    finalizarProcesoRecepcion(dataPaciente)
-    // FinalizarPago()
+$(document).on('click', '#usar-datos-genericos-factura', function () {
+    $('#rfc-factura').val('XAXX010101000');
+    $('#razon-social-factura').val('');
+    $('#domicilio-factura').val('');
+    $('#regimen_fiscal-factura').val('');
+    $('#uso-factura').val('');
+});
 
-    ajaxAwait({
-        api: 1, turno_id: dataPaciente['ID_TURNO'],
-        descuento_porcentaje: dataPrecios['descuento_porcentaje'],
-        descuento: dataPrecios['descuento'], total_cargos: dataPrecios['total_cargos'],
-        subtotal: dataPrecios['subtotal'], iva: dataPrecios['iva'], total: dataPrecios['total'],
-        pago: $('#contado-tipo-pago').val(),
-        conceptos: obtenerDatosServicios(),
-        referencia: $('#referencia-contado').val(), formas_pagos_ticket: JSON.stringify(array_pagos), requiere_factura: factura
-    }, 'tickets_api', { callbackAfter: false }, function (data) {
-        alertTicket(data, 'Ticket guardado')
-    })
+$(document).on('click', '#usar-receptor-extranjero-factura', function () {
+    $('#rfc-factura').val('XEXX010101000');
+    $('#razon-social-factura').val(dataPaciente['NOMBRE_COMPLETO'] || 'CLIENTE EXTRANJERO');
+    $('#domicilio-factura').val('');
+    $('#regimen_fiscal-factura').val('');
+    $('#uso-factura').val('');
+});
+
+$(document).on('input', '#rfc-factura', function () {
+    $(this).val($(this).val().toUpperCase());
+});
+
+$(document).on('blur', '#rfc-factura', function () {
+    buscarPerfilFiscalReceptor($(this).val());
+});
+
+function buscarPerfilFiscalReceptor(rfc) {
+    rfc = String(rfc || '').trim().toUpperCase();
+    if (!rfc || rfc === 'XAXX010101000' || rfc === 'XEXX010101000') {
+        return;
+    }
+
+    ajaxAwait(
+        { api: 1, rfc: rfc },
+        'facturacion_receptores_api',
+        { callbackAfter: true, returnData: false },
+        false,
+        function (result) {
+            const profile = result.response.data;
+            if (!profile || !profile.RFC || $('#rfc-factura').val().trim().toUpperCase() !== rfc) {
+                return;
+            }
+
+            $('#razon-social-factura').val(profile.RAZON_SOCIAL);
+            $('#domicilio-factura').val(profile.DOMICILIO_FISCAL);
+            $('#regimen_fiscal-factura').val(profile.REGIMEN_FISCAL_ID).trigger('change');
+            $('#uso-factura').val(profile.USO_CFDI_ID).trigger('change');
+            alertToast('Se cargaron los datos fiscales guardados para este RFC.', 'success', 3000);
+        }
+    );
+}
+
+function cargarPerfilFiscalPaciente(data) {
+    const mostrarFormulario = function () {
+        $('#modalFacturaPaciente').modal('show');
+    };
+    const fallbackRfc = String(data['RFC'] || '').trim().toUpperCase();
+    if (!data['ID_TURNO']) {
+        $('#rfc-factura').val(fallbackRfc);
+        buscarPerfilFiscalReceptor(fallbackRfc);
+        mostrarFormulario();
+        return;
+    }
+
+    ajaxAwait(
+        { api: 2, turno_id: data['ID_TURNO'] },
+        'facturacion_receptores_api',
+        { callbackAfter: true, returnData: false },
+        false,
+        function (result) {
+            const patient = result.response.data;
+            const rfc = String(patient.RFC || fallbackRfc).trim().toUpperCase();
+            $('#rfc-factura').val(rfc);
+
+            if (patient.RAZON_SOCIAL) {
+                $('#razon-social-factura').val(patient.RAZON_SOCIAL);
+                $('#domicilio-factura').val(patient.DOMICILIO_FISCAL);
+                $('#regimen_fiscal-factura').val(patient.REGIMEN_FISCAL_ID).trigger('change');
+                $('#uso-factura').val(patient.USO_CFDI_ID).trigger('change');
+            }
+
+            const hasCompleteProfile = patient.RFC
+                && patient.RAZON_SOCIAL
+                && patient.DOMICILIO_FISCAL
+                && patient.REGIMEN_FISCAL_ID
+                && patient.USO_CFDI_ID;
+            if (!hasCompleteProfile) {
+                mostrarFormulario();
+                return;
+            }
+
+            alertMensajeConfirm({
+                title: 'Perfil fiscal del paciente encontrado',
+                text: '¿Usar los datos guardados o actualizar los datos fiscales?',
+                icon: 'info',
+                confirmButtonText: 'Usar datos guardados',
+                showDenyButton: true,
+                denyButtonText: 'Actualizar datos',
+                showCancelButton: true,
+                cancelButtonText: 'Cancelar'
+            }, function () {
+                guardarTicketFactura();
+            }, 1, function () {
+                mostrarFormulario();
+            });
+        }
+    );
+}
+
+function guardarTicketFactura() {
+    const dataJson = {
+        api: 1,
+        turno_id: dataPaciente['ID_TURNO'],
+        requiere_factura: 1,
+        metodo_pago: 1,
+        only_factura: onlyFactura ? 1 : 0,
+        formas_pagos_ticket: JSON.stringify(array_pagos),
+        conceptos: obtenerDatosServicios()
+    };
+
+    if (!onlyFactura) {
+        dataJson.descuento_porcentaje = dataPrecios['descuento_porcentaje'];
+        dataJson.descuento = dataPrecios['descuento'];
+        dataJson.total_cargos = dataPrecios['total_cargos'];
+        dataJson.subtotal = dataPrecios['subtotal'];
+        dataJson.iva = dataPrecios['iva'];
+        dataJson.total = dataPrecios['total'];
+        dataJson.pago = $('#contado-tipo-pago').val();
+        dataJson.referencia = $('#referencia-contado').val();
+    }
+
+    ajaxAwaitFormData(dataJson, 'tickets_api', 'formularioPacienteFactura', { callbackAfter: true }, false, function (data) {
+        finalizarProcesoRecepcion(dataPaciente);
+        document.getElementById('formularioPacienteFactura').reset();
+        alertTicket(data, 'Factura y ticket guardado');
+    });
+}
+
+function validarDatosReceptorFactura() {
+    const rfc = String($('#rfc-factura').val() || '').trim().toUpperCase();
+    if (!rfc || rfc === 'XAXX010101000' || rfc === 'XEXX010101000') {
+        return true;
+    }
+
+    if (!/^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/.test(rfc)) {
+        alertToast('El RFC no tiene un formato válido.', 'error', 4000);
+        return false;
+    }
+    if (!$('#razon-social-factura').val().trim()) {
+        alertToast('Captura la razón social del receptor.', 'warning', 4000);
+        return false;
+    }
+    if (!/^\d{5}$/.test(String($('#domicilio-factura').val()).trim())) {
+        alertToast('Captura un código postal fiscal de cinco dígitos.', 'warning', 4000);
+        return false;
+    }
+    if (!$('#regimen_fiscal-factura').val() || !$('#uso-factura').val()) {
+        alertToast('Selecciona el régimen fiscal y el uso de CFDI.', 'warning', 4000);
+        return false;
+    }
+
+    return true;
 }
 
 function alertTicket(data, textAlert) {

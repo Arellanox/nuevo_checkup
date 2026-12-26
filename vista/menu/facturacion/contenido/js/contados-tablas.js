@@ -64,8 +64,22 @@ tablaContados = $('#TablaContados').DataTable({
             }
         },
         {
-            data: 'FACTURA', render: function (data) {
-                return `<i class="bi bi-receipt-cutoff btn-facturar" style="cursor: pointer; font-size:18px;"> Facturar</i>`;
+            data: 'FACTURA', render: function (data, type, row) {
+                let turnoId = Number(row['TURNO_ID']) || 0;
+                let alreadyInvoiced = Number(data) === 1;
+                let label = alreadyInvoiced ? 'Cancelar CFDI' : 'Timbrar CFDI';
+                let icon = alreadyInvoiced ? 'bi-x-circle' : 'bi-file-earmark-check';
+                return `<button type="button" class="btn btn-sm btn-primary btn-timbrar-cfdi"
+                    data-turno="${turnoId}" data-facturado="${alreadyInvoiced ? 1 : 0}">
+                    <i class="bi ${icon}"></i> ${label}</button>`;
+            }
+        },
+        {
+            data: 'FACTURA', render: function (data, type, row) {
+                let turnoId = Number(row['TURNO_ID']) || 0;
+                return `<button type="button" class="btn btn-sm btn-success btn-descargar-cfdi"
+                    data-turno="${turnoId}">
+                    <i class="bi bi-download"></i> XML / PDF</button>`;
             }
         }
     ],
@@ -80,7 +94,8 @@ tablaContados = $('#TablaContados').DataTable({
         { target: 7, title: 'Turno', className: 'none' },
         { target: 8, title: 'Genero', className: 'none' },
         { target: 9, visible: false, searchable: true }, // <-- ocultarlo pero buscable para los facturados
-        { target: 10, title: 'Facturar', className: 'all', width: '' },
+        { target: 10, title: 'Timbrar / cancelar', className: 'all', width: '' },
+        { target: 11, title: 'Archivos CFDI', className: 'all', width: '' },
 
     ],
 

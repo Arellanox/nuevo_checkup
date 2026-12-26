@@ -6,18 +6,26 @@
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
-                <p>Rellene todos los datos del formulario</p>
+                <p>Captura los datos fiscales del receptor o selecciona un receptor genérico.</p>
                 <form class="row" id="formularioPacienteFactura">
-                    <div class="col-12 col-lg-6">
-                        <label for="razon_social" class="form-label">Razón social</label>
-                        <input type="text" name="razon_social" value="" class="form-control input-form">
+                    <div class="col-12 d-flex flex-wrap gap-2 mb-3">
+                        <button type="button" class="btn btn-outline-secondary" id="usar-datos-genericos-factura">
+                            Usar datos genéricos nacionales
+                        </button>
+                        <button type="button" class="btn btn-outline-secondary" id="usar-receptor-extranjero-factura">
+                            Extranjero (RFC genérico)
+                        </button>
                     </div>
                     <div class="col-12 col-lg-6">
-                        <label for="domicilio" class="form-label">Código postal</label>
-                        <input type="text" name="domicilio" value="" class="form-control input-form">
+                        <label for="razon-social-factura" class="form-label">Razón social</label>
+                        <input type="text" name="razon_social" id="razon-social-factura" value="" class="form-control input-form">
                     </div>
                     <div class="col-12 col-lg-6">
-                        <label for="regimen_fiscal" class="form-label">Regimen fiscal</label>
+                        <label for="domicilio-factura" class="form-label">Código postal</label>
+                        <input type="text" name="domicilio" id="domicilio-factura" value="" class="form-control input-form">
+                    </div>
+                    <div class="col-12 col-lg-6">
+                        <label for="regimen_fiscal-factura" class="form-label">Regimen fiscal</label>
                         <!-- <input type="text" name="domicilio" value="" class="form-control input-form"> -->
                         <select name="regimen_fiscal" id="regimen_fiscal-factura" class="input-form form-select"></select>
                     </div>
@@ -26,7 +34,7 @@
                         <input type="text" name="rfc" value="" class="form-control input-form" id="rfc-factura">
                     </div>
                     <div class="col-12 col-lg-6">
-                        <label for="uso" class="form-label">Uso</label>
+                        <label for="uso-factura" class="form-label">Uso</label>
                         <!-- <input type="text" name="domicilio" value="" class="form-control input-form"> -->
                         <select name="uso" id="uso-factura" class="input-form form-select"></select>
                     </div>

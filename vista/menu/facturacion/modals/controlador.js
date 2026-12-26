@@ -8,9 +8,6 @@ $.post("modals/a_modals.php", function (html) {
 
     $.getScript('modals/js/c_facturado.js');
     $.getScript('modals/js/c_lista_credito.js');
-    $.getScript('modals/js/facturar-contado.js');
-
-
     $.getScript('modals/js/c_detalle_cuenta.js');
 
 
