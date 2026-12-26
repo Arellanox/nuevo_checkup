@@ -36,8 +36,13 @@ switch ($api) {
             json_encode($detalle), $subtotal_sin_descuento, $fecha_vigencia, $domicilio_fiscal
         ]);
 
-        #Obtemos el ID_COTIZACION para crear el poder crear el PDF
-        $id_cotizacion_pdf = $master->getByProcedure('sp_cotizaciones_info_b', [$id_cotizacion]);
+        # Para una cotización nueva, el procedimiento devuelve el ID generado;
+        # al actualizar, se conserva el ID recibido.
+        $id_cotizacion_guardada = $id_cotizacion ?: $response;
+        $id_cotizacion_pdf = $master->getByProcedure(
+            'sp_cotizaciones_info_b',
+            [$id_cotizacion_guardada]
+        );
         $id_cotizacion_pdf = $id_cotizacion_pdf[0]['ID_COTIZACION'];
 
         //Guardamos el PDF de la cotizacion

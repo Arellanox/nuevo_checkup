@@ -163,7 +163,12 @@ $("#UsarPaquete").on("click", function () {
                     $("#observacionesCotizacionCliente").html(row2["OBSERVACIONES"]);
 
                     //ASIGNAR CALCULO DE PAQUETE
-                    $("#descuento-paquete").val(row2["DESCUENTO_GENERAL"]);
+                    $("#descuento-paquete").val(
+                        row2["DESCUENTO_PORCENTAJE"] ??
+                        row2["DESCUENTO_GENERAL"] ??
+                        row2["PORCENTAJE_DESCUENTO"] ??
+                        0
+                    );
 
                     for (const key in row) {
                         if (Object.hasOwnProperty.call(row, key)) {

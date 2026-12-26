@@ -146,15 +146,15 @@ function calcularFilasTR() {
         subtotalPrecioventa_sindescuento = subtotalPrecioventa
 
         if (descuentoPorcentaje > 0) {
-            subtotalPrecioventa = subtotalPrecioventa - (subtotalPrecioventa * descuentoPorcentaje) / 100;
-            descuento = subtotalPrecioventa * descuentoPorcentaje / 100;
+            descuento = parseFloat((subtotalPrecioventa * descuentoPorcentaje / 100).toFixed(2));
+            subtotalPrecioventa = parseFloat((subtotalPrecioventa - descuento).toFixed(2));
         } else {
-            subtotalPrecioventa = subtotalPrecioventa;
+            subtotalPrecioventa = parseFloat(subtotalPrecioventa.toFixed(2));
             descuento = 0;
         }
     }
 
-    iva = (subtotalPrecioventa * 16) / 100;
+    iva = parseFloat(((subtotalPrecioventa * 16) / 100).toFixed(2));
     iva_sindescuento = (subtotalPrecioventa_sindescuento * 16) / 100;
 
     total = subtotalPrecioventa + iva;
