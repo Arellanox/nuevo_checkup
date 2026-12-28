@@ -417,26 +417,39 @@ $('#btn-descargar-cotizacion').click(function () {
         api: 7,
         id_cotizacion: $('#select-presupuestos').val()
     }, 'cotizaciones_api', {callbackAfter: true}, false, (data) => {
-        // hacer lo que quieras con el url
-        downloadFromUrl(data.response.data[0]['RUTA_REPORTE']);
+        const url = data?.response?.data?.[0]?.RUTA_REPORTE;
+        if (!url) {
+            alertMensaje('error', 'No se pudo descargar', 'La cotización no tiene una ruta de PDF disponible.');
+            return;
+        }
+
+        downloadFromUrl(url).catch(error => {
+            alertMensaje('error', 'No se pudo descargar', error.message);
+        });
     })
 })
 
-function downloadFromUrl(url) {
-    // Extraer el nombre del archivo desde la URL
-    const filename = url.split('/').pop();
+async function downloadFromUrl(url) {
+    const storedUrl = new URL(url, window.location.href);
+    const downloadUrl = new URL(storedUrl.pathname + storedUrl.search, window.location.origin);
+    const response = await fetch(downloadUrl.href);
 
-    fetch(url)
-        .then(response => response.blob()) // Convertir la respuesta en Blob
-        .then(blob => {
-            const a = document.createElement("a");
-            const objectURL = URL.createObjectURL(blob);
-            a.href = objectURL;
-            a.download = filename; // Usar el nombre extraído
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            URL.revokeObjectURL(objectURL); // Limpiar memoria
-        })
-        .catch(error => console.error("Error al descargar:", error));
+    if (!response.ok) {
+        throw new Error(`El servidor respondió con el error ${response.status}.`);
+    }
+
+    const blob = await response.blob();
+    if (blob.size === 0) {
+        throw new Error('El archivo PDF está vacío.');
+    }
+
+    const filename = decodeURIComponent(downloadUrl.pathname.split('/').pop()) || 'cotizacion.pdf';
+    const objectURL = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = objectURL;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(objectURL), 1000);
 }
