@@ -36,18 +36,44 @@ switch ($api) {
             json_encode($detalle), $subtotal_sin_descuento, $fecha_vigencia, $domicilio_fiscal
         ]);
 
-        # Para una cotización nueva, el procedimiento devuelve el ID generado;
-        # al actualizar, se conserva el ID recibido.
-        $id_cotizacion_guardada = $id_cotizacion ?: $response;
-        $id_cotizacion_pdf = $master->getByProcedure(
-            'sp_cotizaciones_info_b',
-            [$id_cotizacion_guardada]
-        );
-        $id_cotizacion_pdf = $id_cotizacion_pdf[0]['ID_COTIZACION'];
+        # El procedimiento de guardado devuelve el folio, no el ID primario.
+        # En actualizaciones se conserva el ID enviado; en altas se resuelve
+        # el ID a partir del folio recién generado.
+        $id_cotizacion_guardada = $id_cotizacion;
+        if (empty($id_cotizacion_guardada)) {
+            $cotizacionPorFolio = $master->getByProcedure(
+                'sp_obtener_cotizacion_folio',
+                [$response, $_SESSION['id'], $_SESSION['franquiciario'] ? 1 : 0]
+            );
+            if (is_array($cotizacionPorFolio)) {
+                $id_cotizacion_guardada = $cotizacionPorFolio[0]['ID_COTIZACION'] ?? null;
+            }
+        }
+
+        if (empty($id_cotizacion_guardada)) {
+            $response = 'La cotización se guardó, pero no fue posible identificarla para generar su PDF.';
+            break;
+        }
 
         //Guardamos el PDF de la cotizacion
-        $url = $master->reportador($master, null, 15, 'cotizaciones', 'url', 0, 0, 0, $cliente_id, $id_cotizacion_pdf);
-        $master->updateByProcedure("sp_reportes_actualizar_ruta", ['cotizaciones', 'RUTA_REPORTE', $url, $id_cotizacion_pdf, 15]);
+        $url = $master->reportador($master, null, 15, 'cotizaciones', 'url', 0, 0, 0, $cliente_id, $id_cotizacion_guardada);
+        if (!is_string($url) || $url === '') {
+            $response = 'La cotización se guardó, pero no se pudo generar la ruta de su PDF.';
+            break;
+        }
+
+        $master->updateByProcedure("sp_reportes_actualizar_ruta", ['cotizaciones', 'RUTA_REPORTE', $url, $id_cotizacion_guardada, 15]);
+
+        $reporteGuardado = $master->getByProcedure(
+            'sp_cotizaciones_get_pdf',
+            [$id_cotizacion_guardada]
+        );
+        if (
+            !is_array($reporteGuardado) ||
+            empty($reporteGuardado[0]['RUTA_REPORTE'])
+        ) {
+            $response = 'La cotización se guardó, pero no se pudo guardar la ruta de su PDF.';
+        }
         break;
     case 2:
         # buscar informacion de las cotizaciones
