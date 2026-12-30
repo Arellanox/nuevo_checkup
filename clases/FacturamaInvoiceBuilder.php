@@ -20,43 +20,7 @@ class FacturamaInvoiceBuilder
             throw new InvalidArgumentException('El folio y la fecha son obligatorios para emitir el CFDI.');
         }
 
-        $receiverRfc = strtoupper(trim((string) ($ticket['RFC'] ?? '')));
-        if ($receiverRfc === '' || $receiverRfc === 'XAXX010101000') {
-            $receiver = array(
-                'Rfc' => 'XAXX010101000',
-                'CfdiUse' => 'S01',
-                'Name' => 'PUBLICO EN GENERAL',
-                'FiscalRegime' => '616',
-                'TaxZipCode' => (string) $expeditionPlace
-            );
-        } elseif ($receiverRfc === 'XEXX010101000') {
-            $receiver = array(
-                'Rfc' => 'XEXX010101000',
-                'CfdiUse' => 'S01',
-                'Name' => trim((string) ($ticket['RAZON_SOCIAL'] ?? ''))
-                    ?: trim((string) ($ticket['NOMBRE_COMPLETO'] ?? 'CLIENTE EXTRANJERO')),
-                'FiscalRegime' => '616',
-                'TaxZipCode' => (string) $expeditionPlace
-            );
-        } else {
-            $receiver = array(
-                'Rfc' => $receiverRfc,
-                'CfdiUse' => trim((string) ($ticket['USO_CFDI'] ?? '')),
-                'Name' => trim((string) ($ticket['RAZON_SOCIAL'] ?? '')),
-                'FiscalRegime' => trim((string) $regimeCode),
-                'TaxZipCode' => trim((string) ($ticket['DOMICILIO_FISCAL'] ?? ''))
-            );
-        }
-
-        foreach ($receiver as $field => $value) {
-            if ($value === '') {
-                throw new InvalidArgumentException('Falta el dato fiscal del receptor: ' . $field . '.');
-            }
-        }
-
-        if (!preg_match('/^\d{5}$/', $receiver['TaxZipCode'])) {
-            throw new InvalidArgumentException('El código postal fiscal del receptor debe tener cinco dígitos.');
-        }
+        $receiver = $this->buildReceiver($ticket, $regimeCode, $expeditionPlace);
 
         $items = array();
         $subtotal = 0.0;
@@ -144,6 +108,49 @@ class FacturamaInvoiceBuilder
         return $this->withGlobalInformation($invoice, $date);
     }
 
+    public function buildReceiver(array $ticket, $regimeCode, $expeditionPlace)
+    {
+        $receiverRfc = strtoupper(trim((string) ($ticket['RFC'] ?? '')));
+        if ($receiverRfc === '' || $receiverRfc === 'XAXX010101000') {
+            $receiver = array(
+                'Rfc' => 'XAXX010101000',
+                'CfdiUse' => 'S01',
+                'Name' => 'PUBLICO EN GENERAL',
+                'FiscalRegime' => '616',
+                'TaxZipCode' => (string) $expeditionPlace
+            );
+        } elseif ($receiverRfc === 'XEXX010101000') {
+            $receiver = array(
+                'Rfc' => 'XEXX010101000',
+                'CfdiUse' => 'S01',
+                'Name' => trim((string) ($ticket['RAZON_SOCIAL'] ?? ''))
+                    ?: trim((string) ($ticket['NOMBRE_COMPLETO'] ?? 'CLIENTE EXTRANJERO')),
+                'FiscalRegime' => '616',
+                'TaxZipCode' => (string) $expeditionPlace
+            );
+        } else {
+            $receiver = array(
+                'Rfc' => $receiverRfc,
+                'CfdiUse' => trim((string) ($ticket['USO_CFDI'] ?? '')),
+                'Name' => trim((string) ($ticket['RAZON_SOCIAL'] ?? '')),
+                'FiscalRegime' => trim((string) $regimeCode),
+                'TaxZipCode' => trim((string) ($ticket['DOMICILIO_FISCAL'] ?? ''))
+            );
+        }
+
+        foreach ($receiver as $field => $value) {
+            if ($value === '') {
+                throw new InvalidArgumentException('Falta el dato fiscal del receptor: ' . $field . '.');
+            }
+        }
+
+        if (!preg_match('/^\d{5}$/', $receiver['TaxZipCode'])) {
+            throw new InvalidArgumentException('El código postal fiscal del receptor debe tener cinco dígitos.');
+        }
+
+        return $receiver;
+    }
+
     public function withGlobalInformation(array $invoice, $date)
     {
         if (
@@ -151,6 +158,7 @@ class FacturamaInvoiceBuilder
             $invoice['Receiver']['Rfc'] !== 'XAXX010101000' ||
             $invoice['Receiver']['Name'] !== 'PUBLICO EN GENERAL'
         ) {
+            unset($invoice['GlobalInformation']);
             return $invoice;
         }
 

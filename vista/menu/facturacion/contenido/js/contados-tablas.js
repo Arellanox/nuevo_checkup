@@ -46,9 +46,17 @@ tablaContados = $('#TablaContados').DataTable({
             }
         },
         {
-            data: 'FACTURA', render: function (data) {
-                // return data == 1 ? '<p class="fw-bold text-success" style="letter-spacing: normal !important;">Facturado</p>' : '<p class="fw-bold text-warning" style="letter-spacing: normal !important;">No facturado</p>';
-                return data != 0 ? data : '<p class="fw-bold text-warning" style="letter-spacing: normal !important;">Sin Facturar</p>';
+            data: 'FACTURA', render: function (data, type, row) {
+                if (Number(data) !== 1) {
+                    return type === 'display'
+                        ? '<span class="fw-bold text-warning">Sin facturar</span>'
+                        : 'Sin facturar';
+                }
+
+                const folio = String(row.FOLIO_FACTURA || 'Facturado');
+                return type === 'display'
+                    ? `<span class="fw-bold text-success">${folio}</span>`
+                    : folio;
             }
         },
         {
@@ -59,8 +67,10 @@ tablaContados = $('#TablaContados').DataTable({
         { data: 'TURNO' },
         { data: 'GENERO' },
         {
-            data: 'FACTURA', render: function (data) {
-                return data != 0 ? 'Facturado' : 'Sin Facturar'; // <-- Buscable
+            data: 'FACTURA', render: function (data, type, row) {
+                return Number(data) === 1
+                    ? String(row.FOLIO_FACTURA || 'Facturado')
+                    : 'Sin facturar'; // <-- Buscable
             }
         },
         {

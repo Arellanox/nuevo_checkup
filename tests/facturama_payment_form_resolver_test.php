@@ -28,6 +28,60 @@ assertPaymentResolverSame(
     'Recovers historical payment details by matching the payment catalog'
 );
 
+$mixedPayments = FacturamaPaymentFormResolver::summarizeTicketPayments(
+    array(
+        array('id_pago' => 1, 'monto' => '100.00'),
+        array('id_pago' => 4, 'monto' => '550.00')
+    ),
+    650
+);
+assertPaymentResolverSame('28', $mixedPayments['forma_pago'], 'Selects the SAT payment form with the largest paid amount');
+assertPaymentResolverSame(
+    'Efectivo: $100.00, Tarjeta de débito: $550.00',
+    $mixedPayments['observaciones'],
+    'Formats the payment amounts for CFDI observations'
+);
+assertPaymentResolverSame(true, $mixedPayments['es_mixto'], 'Identifies tickets with different payment forms');
+
+$tiedPayments = FacturamaPaymentFormResolver::summarizeTicketPayments(
+    array(
+        array('id_pago' => 1, 'monto' => '100.00'),
+        array('id_pago' => 4, 'monto' => '100.00')
+    ),
+    200
+);
+assertPaymentResolverSame(
+    array('01', '28'),
+    $tiedPayments['formas_pago_mayor_monto'],
+    'Returns every form tied for the largest amount'
+);
+
+$aggregatedPayments = FacturamaPaymentFormResolver::summarizeTicketPayments(
+    array(
+        array('id_pago' => 1, 'monto' => '60.00'),
+        array('id_pago' => 1, 'monto' => '60.00'),
+        array('id_pago' => 4, 'monto' => '100.00')
+    ),
+    220
+);
+assertPaymentResolverSame('01', $aggregatedPayments['forma_pago'], 'Aggregates repeated entries before selecting the largest form');
+assertPaymentResolverSame(
+    'Efectivo: $120.00, Tarjeta de débito: $100.00',
+    $aggregatedPayments['observaciones'],
+    'Displays the aggregated amount for repeated payment forms'
+);
+
+$failedAsExpected = false;
+try {
+    FacturamaPaymentFormResolver::summarizeTicketPayments(
+        array(array('id_pago' => 1, 'monto' => '100.00')),
+        99
+    );
+} catch (RuntimeException $exception) {
+    $failedAsExpected = strpos($exception->getMessage(), 'no coincide') !== false;
+}
+assertPaymentResolverSame(true, $failedAsExpected, 'Rejects payment breakdowns that do not match the ticket total');
+
 $failedAsExpected = false;
 try {
     FacturamaPaymentFormResolver::resolveHistoricalDetails(

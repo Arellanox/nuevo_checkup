@@ -23,7 +23,10 @@ try {
             if ($turnoId <= 0) {
                 throw new InvalidArgumentException('El turno es obligatorio.');
             }
-            $response = emitirCfdiTicket($master, $turnoId);
+            $receiverOverride = array_key_exists('receptor_rfc', $_POST)
+                ? resolverReceptorCfdi($master, $_POST)
+                : null;
+            $response = emitirCfdiTicket($master, $turnoId, $receiverOverride);
             break;
 
         case 2:
@@ -37,7 +40,7 @@ try {
                 throw new RuntimeException('No se encontró el ticket facturable solicitado.');
             }
             $statement = $master->connectDb()->prepare(
-                "SELECT ID_CFDI, ORIGEN_ID, TIPO_CFDI, UUID, FOLIO, ESTADO, TOTAL, ERROR_TEXTO, FECHA_REGISTRO
+                "SELECT ID_CFDI, ORIGEN_ID, TIPO_CFDI, UUID, FOLIO, ESTADO, TOTAL, OBSERVACIONES_PAGO, ERROR_TEXTO, FECHA_REGISTRO
                  FROM facturacion_cfdi
                  WHERE ORIGEN_TIPO = 'ticket' AND ORIGEN_ID = ?
                  ORDER BY ID_CFDI DESC"
@@ -56,6 +59,10 @@ try {
 
             $client = new FacturamaClient();
             $file = $client->downloadCfdi($document['FACTURAMA_ID'], $format);
+            if ($format === 'pdf') {
+                require_once "../clases/FacturamaPdfBranding.php";
+                $file = FacturamaPdfBranding::addBimoLogo($file);
+            }
             $contentType = $format === 'pdf' ? 'application/pdf' : ($format === 'xml' ? 'application/xml' : 'text/html');
             $filename = nombreArchivoCfdi($document['FOLIO'], $format);
             header('Content-Type: ' . $contentType);
@@ -198,6 +205,29 @@ try {
             }
             break;
 
+        case 5:
+            $turnoId = isset($_POST['turno_id']) ? (int) $_POST['turno_id'] : 0;
+            if ($turnoId <= 0) {
+                throw new InvalidArgumentException('El turno es obligatorio.');
+            }
+            validarAccesoTurno($master, $turnoId);
+            $tickets = $master->getByProcedure('sp_tickets_b', array($turnoId, null));
+            if (!is_array($tickets) || empty($tickets[0]['ID_TICKET'])) {
+                throw new RuntimeException('No se encontró el ticket para determinar su forma de pago.');
+            }
+            $ticket = $tickets[0];
+            $paymentSummary = obtenerResumenFormasPagoTicket(
+                $master,
+                (int) $ticket['ID_TICKET'],
+                (float) $ticket['TOTAL'],
+                $turnoId
+            );
+            $response = array_merge(
+                $paymentSummary,
+                array('formas_pago_disponibles' => FacturamaPaymentFormResolver::getSupportedCfdiPaymentForms())
+            );
+            break;
+
         default:
             throw new InvalidArgumentException('API no definida.');
     }
@@ -208,7 +238,7 @@ try {
 
 echo $master->returnApi($response);
 
-function emitirCfdiTicket($master, $turnoId)
+function emitirCfdiTicket($master, $turnoId, $receiverOverride = null)
 {
     $tickets = $master->getByProcedure('sp_tickets_b', array($turnoId, null));
     if (!is_array($tickets) || empty($tickets)) {
@@ -221,7 +251,6 @@ function emitirCfdiTicket($master, $turnoId)
     if (!isset($ticket['ID_TICKET']) || (int) $ticket['ID_TICKET'] <= 0) {
         throw new RuntimeException('El ticket no tiene un identificador válido.');
     }
-
     $existing = buscarCfdiActivo($master, 'ticket', (int) $ticket['ID_TICKET'], 'I');
     if ($existing && $existing['ESTADO'] === 'timbrado') {
         $result = array('documento' => $existing, 'reutilizado' => true);
@@ -238,6 +267,36 @@ function emitirCfdiTicket($master, $turnoId)
     if ($existing && $existing['ESTADO'] === 'cancelacion_solicitada') {
         throw new RuntimeException('La cancelación está en proceso; no se volverá a timbrar este ticket.');
     }
+    $paymentSummary = obtenerResumenFormasPagoTicket(
+        $master,
+        (int) $ticket['ID_TICKET'],
+        (float) $ticket['TOTAL'],
+        $turnoId
+    );
+    $paymentForm = $paymentSummary['forma_pago'];
+    if ($receiverOverride !== null) {
+        if ($paymentSummary['es_mixto']) {
+            $formsWithMaximumAmount = $paymentSummary['formas_pago_mayor_monto'];
+            if (
+                count($formsWithMaximumAmount) > 1 &&
+                !in_array($receiverOverride['payment_form'], $formsWithMaximumAmount, true)
+            ) {
+                throw new InvalidArgumentException('Para pagos mixtos, selecciona una de las formas empatadas con mayor importe.');
+            }
+            if (count($formsWithMaximumAmount) > 1) {
+                $paymentForm = $receiverOverride['payment_form'];
+            }
+        } else {
+            $paymentForm = $receiverOverride['payment_form'];
+        }
+    }
+
+    if ($receiverOverride !== null) {
+        $ticket = array_merge($ticket, $receiverOverride['ticket']);
+        if (isset($receiverOverride['profile'])) {
+            guardarPerfilReceptorParaTurno($master, $turnoId, $receiverOverride['profile']);
+        }
+    }
 
     if ($existing) {
         $payload = json_decode($existing['SOLICITUD_JSON'], true);
@@ -245,8 +304,19 @@ function emitirCfdiTicket($master, $turnoId)
         $date = $existing['FECHA_CFDI'];
         if (is_array($payload)) {
             $builder = new FacturamaInvoiceBuilder();
+            $originalPaymentForm = isset($payload['PaymentForm']) ? $payload['PaymentForm'] : null;
+            if ($receiverOverride !== null) {
+                $payload['Receiver'] = $builder->buildReceiver(
+                    $ticket,
+                    $receiverOverride['regime_code'],
+                    FacturamaClient::getExpeditionPlace()
+                );
+            }
+            $payload['PaymentForm'] = $paymentForm;
             $payload = $builder->withGlobalInformation($payload, $date);
             if (
+                $receiverOverride !== null ||
+                $originalPaymentForm !== $paymentForm ||
                 isset($payload['Receiver']['Rfc'], $payload['Receiver']['Name']) &&
                 $payload['Receiver']['Rfc'] === 'XAXX010101000' &&
                 $payload['Receiver']['Name'] === 'PUBLICO EN GENERAL' &&
@@ -277,7 +347,10 @@ function emitirCfdiTicket($master, $turnoId)
         $isGenericReceiver = $receiverRfc === ''
             || $receiverRfc === 'XAXX010101000'
             || $receiverRfc === 'XEXX010101000';
-        if ($isGenericReceiver) {
+        if ($receiverOverride !== null) {
+            $regimeCode = $receiverOverride['regime_code'];
+            $cfdiUseCode = $ticket['USO_CFDI'] ?? 'S01';
+        } elseif ($isGenericReceiver) {
             $regimeCode = '616';
             $cfdiUseCode = 'S01';
         } else {
@@ -298,12 +371,6 @@ function emitirCfdiTicket($master, $turnoId)
             $cfdiUseCode = $cfdiUses[0]['CLAVE'];
         }
 
-        $paymentForm = obtenerFormaPagoTicket(
-            $master,
-            (int) $ticket['ID_TICKET'],
-            (float) $ticket['TOTAL'],
-            $turnoId
-        );
         $payload = $builder->buildIncome(
             array_merge($ticket, array('USO_CFDI' => $cfdiUseCode)),
             $charges,
@@ -324,14 +391,15 @@ function emitirCfdiTicket($master, $turnoId)
     if (!$existing) {
         $statement = $pdo->prepare(
             "INSERT INTO facturacion_cfdi
-                (ORIGEN_TIPO, ORIGEN_ID, TIPO_CFDI, ORIGEN_ACTIVO, FOLIO, FECHA_CFDI, ESTADO, TOTAL, SOLICITUD_JSON, CREADO_POR)
-             VALUES ('ticket', ?, 'I', 1, ?, ?, 'pendiente', ?, ?, ?)"
+                (ORIGEN_TIPO, ORIGEN_ID, TIPO_CFDI, ORIGEN_ACTIVO, FOLIO, FECHA_CFDI, ESTADO, TOTAL, OBSERVACIONES_PAGO, SOLICITUD_JSON, CREADO_POR)
+             VALUES ('ticket', ?, 'I', 1, ?, ?, 'pendiente', ?, ?, ?, ?)"
         );
         $statement->execute(array(
             (int) $ticket['ID_TICKET'],
             $folio,
             str_replace('T', ' ', $date),
             (float) $ticket['TOTAL'],
+            $paymentSummary['es_mixto'] ? $paymentSummary['observaciones'] : null,
             json_encode($payload),
             (int) $_SESSION['id']
         ));
@@ -340,15 +408,24 @@ function emitirCfdiTicket($master, $turnoId)
         $documentId = (int) $existing['ID_CFDI'];
     }
 
-    $statement = $pdo->prepare("UPDATE facturacion_cfdi SET ESTADO = 'procesando', ERROR_TEXTO = NULL WHERE ID_CFDI = ?");
-    $statement->execute(array($documentId));
+    $statement = $pdo->prepare(
+        "UPDATE facturacion_cfdi
+         SET ESTADO = 'procesando', ERROR_TEXTO = NULL, OBSERVACIONES_PAGO = ?
+         WHERE ID_CFDI = ?"
+    );
+    $statement->execute(array(
+        $paymentSummary['es_mixto'] ? $paymentSummary['observaciones'] : null,
+        $documentId
+    ));
     try {
         registrarAuditoriaCfdi(
             $master,
             $documentId,
             'emision_solicitada',
             'procesando',
-            'Solicitud de timbrado enviada a Facturama.',
+            $paymentSummary['es_mixto']
+                ? 'Solicitud de timbrado enviada a Facturama. Desglose de pagos: ' . $paymentSummary['observaciones']
+                : 'Solicitud de timbrado enviada a Facturama.',
             null
         );
         $client = new FacturamaClient();
@@ -423,15 +500,161 @@ function emitirCfdiTicket($master, $turnoId)
     return $result;
 }
 
-function obtenerFormaPagoTicket($master, $ticketId, $ticketTotal, $turnoId)
+function resolverReceptorCfdi($master, array $request)
 {
-    $mapping = array(
-        '1' => '01',
-        '2' => '03',
-        '3' => '04',
-        '4' => '28',
-        '5' => '02'
+    $paymentForm = strtoupper(trim((string) ($request['receptor_forma_pago'] ?? '')));
+    $supportedPaymentForms = FacturamaPaymentFormResolver::getSupportedCfdiPaymentForms();
+    if (!isset($supportedPaymentForms[$paymentForm])) {
+        throw new InvalidArgumentException('Selecciona una forma de pago SAT válida.');
+    }
+
+    $rfc = strtoupper(trim((string) ($request['receptor_rfc'] ?? '')));
+    if ($rfc === '') {
+        $rfc = 'XAXX010101000';
+    }
+    if ($rfc === 'XAXX010101000') {
+        return array(
+            'ticket' => array(
+                'RFC' => $rfc,
+                'RAZON_SOCIAL' => 'PUBLICO EN GENERAL',
+                'DOMICILIO_FISCAL' => FacturamaClient::getExpeditionPlace(),
+                'USO_CFDI' => 'S01'
+            ),
+            'regime_code' => '616',
+            'payment_form' => $paymentForm
+        );
+    }
+    if ($rfc === 'XEXX010101000') {
+        $businessName = trim((string) ($request['receptor_razon_social'] ?? ''));
+        if ($businessName === '') {
+            throw new InvalidArgumentException('Captura el nombre del receptor extranjero.');
+        }
+        return array(
+            'ticket' => array(
+                'RFC' => $rfc,
+                'RAZON_SOCIAL' => $businessName,
+                'USO_CFDI' => 'S01'
+            ),
+            'regime_code' => '616',
+            'payment_form' => $paymentForm
+        );
+    }
+
+    $rfc = validarRfcCfdi($rfc);
+    $businessName = trim((string) ($request['receptor_razon_social'] ?? ''));
+    $postalCode = trim((string) ($request['receptor_domicilio_fiscal'] ?? ''));
+    $regimeId = isset($request['receptor_regimen_fiscal_id'])
+        ? (int) $request['receptor_regimen_fiscal_id']
+        : 0;
+    $cfdiUseId = isset($request['receptor_uso_cfdi_id'])
+        ? (int) $request['receptor_uso_cfdi_id']
+        : 0;
+    if ($businessName === '') {
+        throw new InvalidArgumentException('Captura la razón social del receptor.');
+    }
+    if (!preg_match('/^\d{5}$/', $postalCode)) {
+        throw new InvalidArgumentException('Captura un código postal fiscal de cinco dígitos.');
+    }
+    if ($regimeId <= 0 || $cfdiUseId <= 0) {
+        throw new InvalidArgumentException('Selecciona el régimen fiscal y el uso de CFDI.');
+    }
+
+    $regimes = $master->getByProcedure('sp_regimen_b', array($regimeId));
+    if (!is_array($regimes) || empty($regimes[0]['CLAVE'])) {
+        throw new InvalidArgumentException('No se pudo determinar la clave SAT del régimen fiscal del receptor.');
+    }
+    $cfdiUses = $master->getByProcedure('sp_cfdi_b', array($cfdiUseId));
+    if (!is_array($cfdiUses) || empty($cfdiUses[0]['CLAVE'])) {
+        throw new InvalidArgumentException('No se pudo determinar la clave SAT del uso de CFDI.');
+    }
+
+    return array(
+        'ticket' => array(
+            'RFC' => $rfc,
+            'RAZON_SOCIAL' => $businessName,
+            'DOMICILIO_FISCAL' => $postalCode,
+            'USO_CFDI' => $cfdiUses[0]['CLAVE']
+        ),
+        'regime_code' => $regimes[0]['CLAVE'],
+        'payment_form' => $paymentForm,
+        'profile' => array(
+            'RFC' => $rfc,
+            'RAZON_SOCIAL' => $businessName,
+            'DOMICILIO_FISCAL' => $postalCode,
+            'REGIMEN_FISCAL_ID' => $regimeId,
+            'USO_CFDI_ID' => $cfdiUseId
+        )
     );
+}
+
+function guardarPerfilReceptorParaTurno($master, $turnoId, array $profile)
+{
+    $franquiciaId = !empty($_SESSION['franquiciario'])
+        ? (isset($_SESSION['id_cliente']) ? (int) $_SESSION['id_cliente'] : null)
+        : null;
+    $patients = $master->getByProcedure(
+        'sp_pacientes_b',
+        array(null, null, null, $turnoId, $franquiciaId)
+    );
+    if (!is_array($patients) || empty($patients[0]['ID_PACIENTE'])) {
+        throw new RuntimeException('No se encontró el paciente para asociar el perfil fiscal.');
+    }
+    $patientId = (int) $patients[0]['ID_PACIENTE'];
+    $pdo = $master->connectDb();
+    $pdo->beginTransaction();
+    try {
+        $patientStatement = $pdo->prepare('UPDATE pacientes SET RFC = ? WHERE ID_PACIENTE = ?');
+        $patientStatement->execute(array($profile['RFC'], $patientId));
+        if ($patientStatement->rowCount() === 0) {
+            $check = $pdo->prepare('SELECT ID_PACIENTE FROM pacientes WHERE ID_PACIENTE = ?');
+            $check->execute(array($patientId));
+            if (!$check->fetchColumn()) {
+                throw new RuntimeException('No se encontró el paciente para asociar el perfil fiscal.');
+            }
+        }
+
+        $statement = $pdo->prepare(
+            'INSERT INTO facturacion_receptores
+                (RFC, ID_PACIENTE, RAZON_SOCIAL, DOMICILIO_FISCAL, REGIMEN_FISCAL_ID, USO_CFDI_ID, ACTUALIZADO_POR)
+             VALUES (?, ?, ?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE
+                ID_PACIENTE = VALUES(ID_PACIENTE),
+                RAZON_SOCIAL = VALUES(RAZON_SOCIAL),
+                DOMICILIO_FISCAL = VALUES(DOMICILIO_FISCAL),
+                REGIMEN_FISCAL_ID = VALUES(REGIMEN_FISCAL_ID),
+                USO_CFDI_ID = VALUES(USO_CFDI_ID),
+                ACTUALIZADO_POR = VALUES(ACTUALIZADO_POR)'
+        );
+        $statement->execute(array(
+            $profile['RFC'],
+            $patientId,
+            $profile['RAZON_SOCIAL'],
+            $profile['DOMICILIO_FISCAL'],
+            $profile['REGIMEN_FISCAL_ID'],
+            $profile['USO_CFDI_ID'],
+            (int) $_SESSION['id']
+        ));
+        $pdo->commit();
+    } catch (Exception $exception) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $exception;
+    }
+}
+
+function validarRfcCfdi($rfc)
+{
+    $rfc = strtoupper(trim((string) $rfc));
+    if (!preg_match('/^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/', $rfc)) {
+        throw new InvalidArgumentException('El RFC no tiene un formato válido.');
+    }
+
+    return $rfc;
+}
+
+function obtenerResumenFormasPagoTicket($master, $ticketId, $ticketTotal, $turnoId)
+{
     $statement = $master->connectDb()->prepare(
         'SELECT FORMAS_JSON, TOTAL FROM facturacion_ticket_formas_pago WHERE TICKET_ID = ? LIMIT 1'
     );
@@ -451,31 +674,7 @@ function obtenerFormaPagoTicket($master, $ticketId, $ticketTotal, $turnoId)
         throw new RuntimeException('El desglose de formas de pago del ticket está incompleto.');
     }
 
-    $paymentIds = array();
-    $paymentTotal = 0.0;
-    foreach ($payments as $payment) {
-        $paymentId = isset($payment['id_pago']) ? (string) $payment['id_pago'] : '';
-        $amount = isset($payment['monto']) ? round((float) $payment['monto'], 2) : 0;
-        if (!isset($mapping[$paymentId])) {
-            throw new RuntimeException('Una forma de pago no tiene mapeo SAT aprobado o corresponde a cortesía.');
-        }
-        if ($amount <= 0) {
-            throw new RuntimeException('El desglose de formas de pago contiene un importe inválido.');
-        }
-        $paymentIds[$paymentId] = true;
-        $paymentTotal += $amount;
-    }
-
-    if (count($paymentIds) !== 1) {
-        throw new RuntimeException('El ticket usa varias formas de pago; se requiere una regla fiscal aprobada antes de timbrar.');
-    }
-
-    if (abs(round($paymentTotal, 2) - round($ticketTotal, 2)) > 0.02) {
-        throw new RuntimeException('La suma de las formas de pago no coincide con el total del ticket.');
-    }
-
-    $paymentId = key($paymentIds);
-    return $mapping[$paymentId];
+    return FacturamaPaymentFormResolver::summarizeTicketPayments($payments, $ticketTotal);
 }
 
 function recuperarFormasPagoTicketHistorico($master, $ticketId, $turnoId, $ticketTotal)

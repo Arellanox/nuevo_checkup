@@ -42,6 +42,16 @@ assertBuilderSame('E48', $invoice['Items'][0]['UnitCode'], 'Uses the approved un
 assertBuilderSame(50.0, $invoice['Items'][0]['UnitPrice'], 'Derives the unit price from subtotal and quantity');
 assertBuilderSame('601', $invoice['Receiver']['FiscalRegime'], 'Uses the resolved SAT fiscal regime');
 
+$correctedReceiver = $builder->buildReceiver(array(
+    'RFC' => 'ABC010203AB1',
+    'USO_CFDI' => 'G03',
+    'RAZON_SOCIAL' => 'RECEPTOR CORREGIDO',
+    'DOMICILIO_FISCAL' => '12345'
+), '603', '86991');
+assertBuilderSame('ABC010203AB1', $correctedReceiver['Rfc'], 'Uses the receiver data corrected in the pre-stamp form');
+assertBuilderSame('RECEPTOR CORREGIDO', $correctedReceiver['Name'], 'Uses the corrected receiver legal name');
+assertBuilderSame('603', $correctedReceiver['FiscalRegime'], 'Uses the corrected receiver regime');
+
 $publicGeneralTicket = array(
     'ID_TICKET' => 29,
     'SUBTOTAL' => 100,
@@ -76,6 +86,10 @@ assertBuilderSame(
     $updatedPublicInvoice['GlobalInformation'],
     'Adds global information to a previously saved public general payload'
 );
+$correctedReceiverInvoice = $publicGeneralInvoice;
+$correctedReceiverInvoice['Receiver'] = $correctedReceiver;
+$correctedReceiverInvoice = $builder->withGlobalInformation($correctedReceiverInvoice, '2026-12-11 12:00:00');
+assertBuilderSame(false, isset($correctedReceiverInvoice['GlobalInformation']), 'Removes global data when a failed public invoice is retried for a corrected receiver');
 
 $foreignGeneralTicket = array(
     'ID_TICKET' => 30,

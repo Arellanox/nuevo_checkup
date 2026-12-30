@@ -166,7 +166,7 @@ switch ($api) {
             }
             if ($billingProfile !== null && is_numeric($response)) {
                 try {
-                    guardarPerfilFiscalReceptor($master, $billingProfile, (int) $_SESSION['id']);
+                    guardarPerfilFiscalReceptor($master, $billingProfile, $patientId, (int) $_SESSION['id']);
                 } catch (Exception $exception) {
                     $master->mis->setLog($exception->getMessage(), 'tickets_api:guardar_perfil_fiscal');
                     $response = 'El ticket se guardó, pero no se pudo guardar el perfil fiscal: '
@@ -178,6 +178,44 @@ switch ($api) {
     case 2:
         //Recuperar datos del ticket
         $response = $master->getByProcedure("sp_tickets_b", [$turno_id, $requiere_factura]);
+        if (is_array($response) && !empty($response)) {
+            $turnoIds = array();
+            foreach ($response as $ticketRow) {
+                if (isset($ticketRow['TURNO_ID']) && (int) $ticketRow['TURNO_ID'] > 0) {
+                    $turnoIds[] = (int) $ticketRow['TURNO_ID'];
+                }
+            }
+            $turnoIds = array_values(array_unique($turnoIds));
+            if ($turnoIds) {
+                $placeholders = implode(',', array_fill(0, count($turnoIds), '?'));
+                $statement = $master->connectDb()->prepare(
+                    "SELECT tickets.TURNO_ID, cfdi.FOLIO
+                     FROM facturacion_cfdi cfdi
+                     INNER JOIN tickets ON tickets.ID_TICKET = cfdi.ORIGEN_ID
+                     WHERE cfdi.ORIGEN_TIPO = 'ticket'
+                       AND cfdi.TIPO_CFDI = 'I'
+                       AND cfdi.ORIGEN_ACTIVO = 1
+                       AND cfdi.ESTADO IN ('timbrado', 'cancelacion_solicitada')
+                       AND tickets.TURNO_ID IN ($placeholders)
+                     ORDER BY cfdi.ID_CFDI DESC"
+                );
+                $statement->execute($turnoIds);
+                $foliosPorTurno = array();
+                foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $invoiceRow) {
+                    $folioTurno = (int) $invoiceRow['TURNO_ID'];
+                    if (!isset($foliosPorTurno[$folioTurno])) {
+                        $foliosPorTurno[$folioTurno] = $invoiceRow['FOLIO'];
+                    }
+                }
+                foreach ($response as &$ticketRow) {
+                    $ticketTurno = isset($ticketRow['TURNO_ID']) ? (int) $ticketRow['TURNO_ID'] : 0;
+                    $ticketRow['FOLIO_FACTURA'] = isset($foliosPorTurno[$ticketTurno])
+                        ? $foliosPorTurno[$ticketTurno]
+                        : null;
+                }
+                unset($ticketRow);
+            }
+        }
         break;
     default:
         $response = "Api no definida.";
@@ -268,13 +306,14 @@ function obtenerPacienteIdPorTurno($master, $turnoId)
     return (int) $patients[0]['ID_PACIENTE'];
 }
 
-function guardarPerfilFiscalReceptor($master, array $profile, $userId)
+function guardarPerfilFiscalReceptor($master, array $profile, $patientId, $userId)
 {
     $statement = $master->connectDb()->prepare(
         'INSERT INTO facturacion_receptores
-            (RFC, RAZON_SOCIAL, DOMICILIO_FISCAL, REGIMEN_FISCAL_ID, USO_CFDI_ID, ACTUALIZADO_POR)
-         VALUES (?, ?, ?, ?, ?, ?)
+            (RFC, ID_PACIENTE, RAZON_SOCIAL, DOMICILIO_FISCAL, REGIMEN_FISCAL_ID, USO_CFDI_ID, ACTUALIZADO_POR)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
+            ID_PACIENTE = VALUES(ID_PACIENTE),
             RAZON_SOCIAL = VALUES(RAZON_SOCIAL),
             DOMICILIO_FISCAL = VALUES(DOMICILIO_FISCAL),
             REGIMEN_FISCAL_ID = VALUES(REGIMEN_FISCAL_ID),
@@ -283,6 +322,7 @@ function guardarPerfilFiscalReceptor($master, array $profile, $userId)
     );
     $statement->execute(array(
         $profile['RFC'],
+        $patientId,
         $profile['RAZON_SOCIAL'],
         $profile['DOMICILIO_FISCAL'],
         $profile['REGIMEN_FISCAL_ID'],

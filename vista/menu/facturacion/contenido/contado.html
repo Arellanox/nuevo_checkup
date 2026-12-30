@@ -32,6 +32,66 @@
     </div>
 </div>
 
+<div class="modal fade" id="modalEmisionCfdiContado" tabindex="-1" aria-labelledby="modalEmisionCfdiTitulo" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header header-modal">
+                <h5 class="modal-title" id="modalEmisionCfdiTitulo">Datos de facturación: <strong id="nombrePacienteCfdi"></strong></h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <p>Revisa o corrige los datos fiscales antes de emitir el CFDI. Al timbrar, los cambios del receptor se guardan automáticamente; usa <strong>Guardar perfil</strong> si solo deseas guardarlos sin emitir.</p>
+                <div id="cfdiErrorReceptor" class="alert alert-danger d-none" role="alert"></div>
+                <div class="d-flex flex-wrap gap-2 mb-3">
+                    <button type="button" class="btn btn-outline-secondary" id="cfdiReceptorPublico">Público en general</button>
+                    <button type="button" class="btn btn-outline-secondary" id="cfdiReceptorExtranjero">Receptor extranjero</button>
+                </div>
+                <form id="formularioReceptorCfdiContado" class="row g-3">
+                    <div class="col-12 col-md-6">
+                        <label for="cfdiReceptorRfc" class="form-label">RFC</label>
+                        <input type="text" id="cfdiReceptorRfc" class="form-control" maxlength="13" autocomplete="off">
+                    </div>
+                    <div class="col-12 col-md-6">
+                        <label for="cfdiReceptorRazonSocial" class="form-label">Razón social / nombre</label>
+                        <input type="text" id="cfdiReceptorRazonSocial" class="form-control" maxlength="250">
+                    </div>
+                    <div class="col-12 col-md-6">
+                        <label for="cfdiReceptorCodigoPostal" class="form-label">Código postal fiscal</label>
+                        <input type="text" id="cfdiReceptorCodigoPostal" class="form-control" maxlength="5" inputmode="numeric">
+                    </div>
+                    <div class="col-12 col-md-6">
+                        <label for="cfdiFormaPago" class="form-label">Forma de pago</label>
+                        <select id="cfdiFormaPago" class="form-select" required></select>
+                    </div>
+                    <div class="col-12 d-none" id="cfdiObservacionesPagoContenedor">
+                        <label for="cfdiObservacionesPago" class="form-label">Observaciones de formas de pago</label>
+                        <textarea id="cfdiObservacionesPago" class="form-control" rows="2" readonly></textarea>
+                        <div class="form-text">En pagos mixtos se usará la forma con mayor importe; si hay empate, selecciona una de las formas empatadas.</div>
+                    </div>
+                    <div class="col-12 col-md-6">
+                        <label for="cfdiMetodoPago" class="form-label">Método de pago del CFDI</label>
+                        <input type="text" id="cfdiMetodoPago" class="form-control" value="PUE - Pago en una sola exhibición" readonly>
+                    </div>
+                    <div class="col-12 col-md-6">
+                        <label for="cfdiReceptorRegimen" class="form-label">Régimen fiscal</label>
+                        <select id="cfdiReceptorRegimen" class="form-select"></select>
+                    </div>
+                    <div class="col-12 col-md-6">
+                        <label for="cfdiReceptorUso" class="form-label">Uso de CFDI</label>
+                        <select id="cfdiReceptorUso" class="form-select"></select>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cerrar</button>
+                <button type="button" class="btn btn-primary" id="guardarReceptorCfdi">Guardar perfil</button>
+                <button type="button" class="btn btn-success" id="timbrarReceptorCfdi">
+                    <i class="bi bi-file-earmark-check"></i> Timbrar CFDI
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
 
 <style>
     .detalleCuenta {
